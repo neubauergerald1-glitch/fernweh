@@ -1079,10 +1079,28 @@ document.addEventListener('change', e => {
     el.files[0].text().then(txt => {
       const d = JSON.parse(txt);
       if (!d.trips) throw new Error();
+      if (d.kind === 'trip-update') { const t = applyTripUpdate(d); location.hash = '#/reise/' + t.id; render(); toast(`„${t.title}" aktualisiert`); return; }
       state = mergeState(state, d); save(); render(); toast('Backup importiert');
     }).catch(() => toast('Datei konnte nicht gelesen werden'));
   }
 });
+/** Reise-Daten aus einer Datei ergänzen: passende Reise (gleiche ID oder Titel enthält alle „match"-Wörter) wird aufgefüllt, sonst neu angelegt. */
+function applyTripUpdate(d) {
+  let last;
+  for (const inc of d.trips) {
+    const words = (inc.match || []).map(w => w.toLowerCase());
+    let t = getTrip(inc.id) || (words.length ? trips().find(x => words.every(w => (x.title || '').toLowerCase().includes(w))) : null);
+    const { match, ...data } = inc;
+    if (!t) { t = { ...data, costs: [], checklist: [] }; state.trips.push(t); }
+    const keep = { id: t.id, title: t.title || data.title };
+    const mergeById = (a = [], b = []) => { const m = new Map(a.map(x => [x.id, x])); b.forEach(x => m.set(x.id, { ...(m.get(x.id) || {}), ...x })); return [...m.values()]; };
+    const costs = mergeById(t.costs, data.costs), checklist = mergeById(t.checklist, data.checklist);
+    const notes = t.notes && data.notes && !t.notes.includes(data.notes) ? t.notes.trim() + '\n\n' + data.notes : (data.notes || t.notes || '');
+    Object.assign(t, data, keep, { accommodation: { ...(t.accommodation || {}), ...(data.accommodation || {}) }, costs, checklist, notes, deleted: false });
+    touch(t); last = t;
+  }
+  return last;
+}
 let notesTimer;
 document.addEventListener('input', e => {
   const id = e.target.dataset.notes;
