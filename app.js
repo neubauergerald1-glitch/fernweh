@@ -103,7 +103,15 @@ function seed() {
       { id: 'k7', text: 'Winterreifen / Schneeketten checken', done: false },
     ],
   };
-  return { v: 1, family, budgets, trips: [flachau] };
+  return { v: 1, family, budgets, trips: [flachau], comparisons: [seedComparison()] };
+}
+function seedComparison() {
+  return { id: 'v-sommer-2027', updatedAt: 1, title: 'Sommerurlaub 2027', year: 2027, start: '2027-07-10', end: '2027-07-24', notes: '', offers: [] };
+}
+function migrate(d) {
+  d.comparisons ||= [];
+  if (!d.comparisons.some(c => c.id === 'v-sommer-2027')) d.comparisons.push(seedComparison());
+  return d;
 }
 
 /* ================= Zustand & Speicher ================= */
@@ -115,7 +123,7 @@ const ui = {
 function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function lsSet(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }
 function load() {
-  try { const d = JSON.parse(lsGet(LS_DATA)); if (d && d.trips) return d; } catch {}
+  try { const d = JSON.parse(lsGet(LS_DATA)); if (d && d.trips) return migrate(d); } catch {}
   return seed();
 }
 function save({ sync = true } = {}) {
@@ -133,8 +141,22 @@ function setBudget(y, amount) {
   if (!b) { b = { id: 'b-' + y, year: y }; state.budgets.push(b); }
   b.amount = amount; b.deleted = false; b.updatedAt = now(); save();
 }
-function touch(t) { t.updatedAt = now(); save(); }
+function touch(o) {
+  o.updatedAt = now();
+  const parent = state.comparisons.find(c => (c.offers || []).includes(o));
+  if (parent) parent.updatedAt = now();
+  save();
+}
 const getTrip = id => state.trips.find(t => t.id === id && alive(t));
+const comps = () => state.comparisons.filter(alive);
+const compsOfYear = y => comps().filter(c => c.year === y);
+const getComp = id => comps().find(c => c.id === id);
+function findOffer(oid) {
+  for (const c of comps()) { const o = (c.offers || []).find(o => o.id === oid); if (o) return { comp: c, offer: o }; }
+  return null;
+}
+/** Reise ODER Angebot – beide haben dieselbe Struktur (Termin, Reisende, Kosten). */
+const getOwner = id => getTrip(id) || findOffer(id)?.offer;
 
 /* ================= Kalkulation ================= */
 function nights(t) { return t.start && t.end ? Math.max(0, dayDiff(t.start, t.end)) : 0; }
@@ -275,7 +297,7 @@ const Sync = {
 };
 function normalize(s) {
   const sort = a => [...(a || [])].sort((x, y) => String(x.id).localeCompare(String(y.id)));
-  return { v: 1, family: sort(s.family), budgets: sort(s.budgets), trips: sort(s.trips) };
+  return { v: 1, family: sort(s.family), budgets: sort(s.budgets), trips: sort(s.trips), comparisons: sort(s.comparisons) };
 }
 function mergeList(a = [], b = []) {
   const m = new Map();
@@ -286,7 +308,7 @@ function mergeList(a = [], b = []) {
   return [...m.values()];
 }
 function mergeState(local, remote) {
-  return normalize({ family: mergeList(local.family, remote.family), budgets: mergeList(local.budgets, remote.budgets), trips: mergeList(local.trips, remote.trips) });
+  return normalize({ family: mergeList(local.family, remote.family), budgets: mergeList(local.budgets, remote.budgets), trips: mergeList(local.trips, remote.trips), comparisons: mergeList(local.comparisons, remote.comparisons) });
 }
 
 /* ================= Icons ================= */
@@ -294,6 +316,7 @@ const I = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>',
   trips: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 16.5l19-7.5-3-3-6 2.5-5-4-2 1 3 5-4 1.5-2-1.5-1.5.8z"/><path d="M3 21h18"/></svg>',
   budget: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18"/><circle cx="16.5" cy="14.5" r="1.5"/><path d="M7 6V4.5A1.5 1.5 0 0 1 8.5 3h7A1.5 1.5 0 0 1 17 4.5V6"/></svg>',
+  offers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M7 21h10"/><path d="M4 7h16"/><path d="M4 7l-3 7a3.5 3.5 0 0 0 6 0z"/><path d="M20 7l-3 7a3.5 3.5 0 0 0 6 0z"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5"/><circle cx="17.5" cy="9.5" r="2.4"/><path d="M16.5 14.6c2.4.2 4 1.9 4.5 4.4"/></svg>',
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
   edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
@@ -308,6 +331,7 @@ function renderNav() {
     <div class="brand"><img src="icons/icon-192.png" alt=""><b>Fernweh</b></div>
     ${item('#/', 'home', 'Übersicht', 'home')}
     ${item('#/reisen', 'trips', 'Reisen', 'reisen')}
+    ${item('#/angebote', 'offers', 'Angebote', 'angebote')}
     ${item('#/budget', 'budget', 'Budget', 'budget')}
     ${item('#/familie', 'settings', 'Familie & Sync', 'familie')}`;
 }
@@ -315,14 +339,15 @@ function route() {
   const h = location.hash.replace(/^#\/?/, '');
   const [name, id] = h.split('/');
   if (name === 'reise' && id) return { name: 'reise', id };
-  if (['reisen', 'budget', 'familie'].includes(name)) return { name };
+  if (name === 'vergleich' && id) return { name: 'angebote', comp: id, offer: h.split('/')[2] };
+  if (['reisen', 'budget', 'familie', 'angebote'].includes(name)) return { name };
   return { name: 'home' };
 }
 function render() {
   renderNav();
   const r = route();
   const v = $view();
-  v.innerHTML = r.name === 'reise' ? viewTrip(r.id) : r.name === 'reisen' ? viewTrips() : r.name === 'budget' ? viewBudget() : r.name === 'familie' ? viewFamily() : viewHome();
+  v.innerHTML = r.offer ? viewOffer(r.comp, r.offer) : r.comp ? viewComparison(r.comp) : r.name === 'angebote' ? viewOffers() : r.name === 'reise' ? viewTrip(r.id) : r.name === 'reisen' ? viewTrips() : r.name === 'budget' ? viewBudget() : r.name === 'familie' ? viewFamily() : viewHome();
   Sync.setStatus(Sync.on ? Sync.status : 'off', Sync.msg);
   if (r.name === 'familie') drawQR();
 }
@@ -370,6 +395,8 @@ function viewHome() {
 
   <div class="section-title"><h2>Dein Jahr auf einen Blick</h2></div>
   <div class="card">${timeline(y, list)}</div>
+
+  ${compsOfYear(y).filter(c => !c.chosen).map(compTeaser).join('')}
 
   <div class="section-title"><h2>Reisen ${y}</h2><a class="btn small" href="#/reisen">Alle</a></div>
   ${list.length ? `<div class="trips">${list.map(passCard).join('')}</div>` : emptyTrips()}
@@ -607,6 +634,167 @@ function drawQR() {
   el.innerHTML = q.createImgTag(4, 0);
 }
 
+/* ---------- Angebote vergleichen ---------- */
+function offerStats(o, comp) {
+  const c = tripCosts(o), n = nights(o), ppl = Math.max(travelers(o).length, 1);
+  const y = comp?.year || tripYear(o);
+  const free = comp ? compFree(comp) : budgetOf(y) - yearCosts(y).total;
+  return { ...c, n, pp: c.total / ppl, pn: n ? c.total / n : 0, freeAfter: free - c.total, hasBudget: budgetOf(y) > 0 };
+}
+/** Freies Jahresbudget OHNE die aus diesem Vergleich schon übernommene Reise – sonst würde sie doppelt zählen. */
+function compFree(c) {
+  const t = c.chosenTrip && getTrip(c.chosenTrip);
+  return budgetOf(c.year) - yearCosts(c.year).total + (t && tripYear(t) === c.year ? tripCosts(t).total : 0);
+}
+function compRange(c) {
+  const totals = (c.offers || []).map(o => tripCosts(o).total).filter(v => v > 0);
+  return totals.length ? { min: Math.min(...totals), max: Math.max(...totals) } : null;
+}
+const stars = r => r ? '★'.repeat(r) + '☆'.repeat(5 - r) : '';
+function compTeaser(c) {
+  const r = compRange(c), n = (c.offers || []).length;
+  return `<a class="card countdown" href="#/vergleich/${c.id}" style="margin-top:14px"><span class="emoji">⚖️</span><div><div class="eyebrow">Noch offen</div><b>${esc(c.title)}</b><div class="muted tiny">${n} Angebot${n === 1 ? '' : 'e'}${r ? ` · ${money(r.min)}${r.max !== r.min ? ' – ' + money(r.max) : ''}` : ''}</div></div></a>`;
+}
+function viewOffers() {
+  const list = compsOfYear(ui.year);
+  const years = [...new Set(comps().map(c => c.year))].filter(y => y !== ui.year).sort();
+  return `
+  <div class="topbar"><div><div class="eyebrow">Vergleichen & entscheiden</div><h1>Angebote</h1></div>${yearPicker()}</div>
+  <p class="muted" style="margin:-6px 2px 16px">Lege einen Vergleich an (z. B. „Sommerurlaub ${ui.year}“), kalkuliere darin mehrere Angebote und übernimm das beste per Klick in deine Reisen.</p>
+  ${list.length ? `<div class="trips">${list.map(compCard).join('')}</div>` : `<div class="card empty"><div class="e">⚖️</div><p>Noch kein Vergleich für ${ui.year}.</p><button class="btn primary" data-action="new-comp">Vergleich anlegen</button></div>`}
+  ${years.length ? `<div class="section-title"><h2>Andere Jahre</h2></div><div class="btn-row">${years.map(y => `<button class="btn small" data-action="goyear" data-y="${y}">${y} · ${compsOfYear(y).length} Vergleich(e)</button>`).join('')}</div>` : ''}
+  <button class="fab" data-action="new-comp" aria-label="Neuer Vergleich">+</button>`;
+}
+function compCard(c) {
+  const offers = (c.offers || []).map(o => ({ o, v: tripCosts(o).total }));
+  const max = Math.max(1, ...offers.map(x => x.v));
+  const r = compRange(c);
+  const chosen = c.chosen && offers.find(x => x.o.id === c.chosen);
+  return `<a class="card comp" href="#/vergleich/${c.id}">
+    <div class="card-head" style="align-items:flex-start"><div><div class="eyebrow">Vergleich ${c.year}</div><h2>${esc(c.title)}</h2>${c.start ? `<div class="muted tiny">${fmtDate(c.start)} – ${fmtDate(c.end)}</div>` : ''}</div>
+      <span class="stamp ${chosen ? 'st-gebucht' : 'st-geplant'}">${chosen ? '✅ Entschieden' : `${offers.length} Angebot${offers.length === 1 ? '' : 'e'}`}</span></div>
+    ${offers.length ? `<div class="catbars">${offers.map(({ o, v }) => {
+      const ty = TYPES[o.type] || TYPES.sonst;
+      return `<div class="catbar"><span style="font-size:20px">${ty.emoji}</span><div><span>${esc(o.title)}${c.chosen === o.id ? ' ✅' : ''}${r && v === r.min && offers.length > 1 ? ' <span class="tiny" style="color:var(--good);font-weight:700">günstigstes</span>' : ''}</span><div class="bar"><i style="width:${v / max * 100}%;background:${ty.grad}"></i></div></div><b class="mono">${money(v)}</b></div>`;
+    }).join('')}</div>` : '<p class="muted">Noch keine Angebote – tippe hinein und füge welche hinzu.</p>'}
+    ${chosen ? `<p class="tiny" style="margin:12px 0 0">Gewählt: <b>${esc(chosen.o.title)}</b></p>` : ''}
+  </a>`;
+}
+function viewComparison(id) {
+  const c = getComp(id);
+  if (!c) return `<div class="card empty"><div class="e">⚖️</div><p>Vergleich nicht gefunden.</p><a class="btn" href="#/angebote">Zu den Angeboten</a></div>`;
+  const offers = c.offers || [];
+  const stats = offers.map(o => offerStats(o, c));
+  const priced = stats.filter(s => s.total > 0).map(s => s.total);
+  const min = priced.length ? Math.min(...priced) : 0;
+  const free = compFree(c);
+  return `
+  <div class="topbar"><div style="display:flex;gap:12px;align-items:center;min-width:0"><a class="iconbtn plain" href="#/angebote" aria-label="Zurück">${I.back}</a><div style="min-width:0"><div class="eyebrow">Vergleich ${c.year}</div><h1>${esc(c.title)}</h1></div></div>
+    <button class="iconbtn plain" data-action="edit-comp" data-cid="${c.id}" aria-label="Vergleich bearbeiten">${I.edit}</button></div>
+  <div class="card" style="margin-bottom:16px;display:flex;flex-wrap:wrap;gap:10px 24px">
+    ${c.start ? `<div><div class="eyebrow">Zeitraum</div><b>${fmtDate(c.start)} – ${fmtDate(c.end)}</b></div>` : ''}
+    <div><div class="eyebrow">Angebote</div><b>${offers.length}</b></div>
+    ${priced.length ? `<div><div class="eyebrow">Preisspanne</div><b class="mono">${money(min)} – ${money(Math.max(...priced))}</b></div>` : ''}
+    <div><div class="eyebrow">Budget ${c.year} frei${c.chosenTrip && getTrip(c.chosenTrip) ? ' (vor Wahl)' : ''}</div><b class="mono" style="color:${free >= 0 ? 'var(--good)' : 'var(--bad)'}">${money(free)}</b></div>
+    ${c.notes ? `<p class="muted tiny" style="flex-basis:100%;margin:0;white-space:pre-line">${esc(c.notes)}</p>` : ''}
+  </div>
+  ${offers.length ? `<div class="offers">${offers.map((o, i) => offerCard(c, o, stats[i], min, priced.length)).join('')}</div>` : `<div class="card empty"><div class="e">🏝️</div><p>Füge das erste Angebot hinzu – z. B. ein Hotel aus dem Katalog oder eine Ferienwohnung.</p><button class="btn primary" data-action="new-offer" data-cid="${c.id}">Angebot hinzufügen</button></div>`}
+  ${offers.length > 1 ? compareTable(c, offers, stats, min) : ''}
+  <button class="fab" data-action="new-offer" data-cid="${c.id}" aria-label="Angebot hinzufügen">+</button>`;
+}
+function offerCard(c, o, s, min, pricedCount) {
+  const ty = TYPES[o.type] || TYPES.sonst;
+  const cheapest = pricedCount > 1 && s.total > 0 && s.total === min;
+  const chosen = c.chosen === o.id;
+  const tripLink = chosen && c.chosenTrip && getTrip(c.chosenTrip);
+  return `<article class="offer ${cheapest ? 'cheapest' : ''} ${chosen ? 'chosen' : ''}" style="--grad:${ty.grad}">
+    <a class="offer-top" href="#/vergleich/${c.id}/${o.id}">
+      <span class="offer-emoji">${ty.emoji}</span>
+      ${chosen ? '<span class="ribbon">✅ Gewählt</span>' : cheapest ? '<span class="ribbon">💚 Günstigstes</span>' : s.total > 0 && min > 0 ? `<span class="ribbon soft">+ ${money(s.total - min)}</span>` : ''}
+      <h3>${esc(o.title || 'Angebot')}</h3>
+      <div class="tiny" style="opacity:.9">${esc(o.destination || '')}${o.provider ? ' · ' + esc(o.provider) : ''}</div>
+    </a>
+    <div class="offer-body">
+      <div class="tiny muted">📅 ${fmtDate(o.start)} – ${fmtDate(o.end)} · 🌙 ${s.n} Nächte${o.board ? ' · 🍽️ ' + esc(o.board) : ''}</div>
+      <div class="offer-price">${money(s.total)}</div>
+      <div class="offer-kpis"><span><b>${money(s.pp)}</b> p. P.</span>${s.n ? `<span><b>${money(s.pn)}</b> / Nacht</span>` : ''}</div>
+      ${s.hasBudget ? `<div class="tiny" style="margin-top:6px;color:${s.freeAfter >= 0 ? 'var(--good)' : 'var(--bad)'};font-weight:700">${s.freeAfter >= 0 ? `✓ passt ins Budget – danach ${money(s.freeAfter)} frei` : `✗ ${money(-s.freeAfter)} über dem Jahresbudget`}</div>` : ''}
+      ${o.rating ? `<div class="stars" aria-label="${o.rating} von 5 Sternen">${stars(o.rating)}</div>` : ''}
+      ${o.pros ? `<div class="pc pro">👍 ${esc(o.pros)}</div>` : ''}${o.cons ? `<div class="pc con">👎 ${esc(o.cons)}</div>` : ''}
+      <div class="offer-actions">
+        <a class="btn small" href="#/vergleich/${c.id}/${o.id}">🧮 Kalkulation</a>
+        ${tripLink ? `<a class="btn small dark" href="#/reise/${tripLink.id}">Zur Reise →</a>` : `<button class="btn small primary" data-action="adopt-offer" data-oid="${o.id}">✈️ Zu Reisen hinzufügen</button>`}
+      </div>
+    </div>
+  </article>`;
+}
+function compareTable(c, offers, stats, min) {
+  const cats = Object.keys(CATS).filter(k => stats.some(s => s.cats[k]));
+  const best = (vals, low = true) => { const v = vals.filter(x => x > 0); return v.length ? (low ? Math.min(...v) : Math.max(...v)) : null; };
+  const row = (label, vals, fmt, opts = {}) => {
+    const b = opts.noBest ? null : best(vals, !opts.high);
+    return `<tr class="${opts.cls || ''}"><th>${label}</th>${vals.map(v => `<td class="${b !== null && v === b && offers.length > 1 ? 'best' : ''}">${fmt(v)}</td>`).join('')}</tr>`;
+  };
+  return `<div class="section-title"><h2>Kostenvergleich</h2><span class="muted tiny">grün = bester Wert${offers.length > 2 ? ' · seitlich wischen' : ''}</span></div>
+  <div class="card table-wrap"><table class="cmp">
+    <thead><tr><th></th>${offers.map(o => `<th><a href="#/vergleich/${c.id}/${o.id}">${(TYPES[o.type] || TYPES.sonst).emoji} ${esc(o.title || 'Angebot')}</a></th>`).join('')}</tr></thead>
+    <tbody>
+      <tr><th>Zeitraum</th>${offers.map(o => `<td>${fmtDate(o.start)} – ${fmtDate(o.end)}</td>`).join('')}</tr>
+      ${row('Nächte', stats.map(s => s.n), v => v, { noBest: true })}
+      <tr><th>Verpflegung</th>${offers.map(o => `<td>${esc(o.board || '–')}</td>`).join('')}</tr>
+      ${cats.map(k => row(`${CATS[k].icon} ${CATS[k].label}`, stats.map(s => s.cats[k] || 0), v => v ? money(v) : '–')).join('')}
+      ${row('Gesamt', stats.map(s => s.total), money, { cls: 'sum' })}
+      ${row('pro Person', stats.map(s => s.pp), money)}
+      ${row('pro Nacht', stats.map(s => s.pn), v => v ? money(v) : '–')}
+      ${stats[0].hasBudget ? row('Budget danach frei', stats.map(s => s.freeAfter), money, { high: true }) : ''}
+      ${offers.some(o => o.rating) ? row('Bewertung', offers.map(o => o.rating || 0), v => v ? `<span class="stars">${stars(v)}</span>` : '–', { high: true }) : ''}
+    </tbody></table></div>`;
+}
+function viewOffer(cid, oid) {
+  const c = getComp(cid), o = c && (c.offers || []).find(x => x.id === oid);
+  if (!o) return `<div class="card empty"><div class="e">🏝️</div><p>Angebot nicht gefunden.</p><a class="btn" href="#/angebote">Zu den Angeboten</a></div>`;
+  const ty = TYPES[o.type] || TYPES.sonst, s = offerStats(o, c), ms = travelers(o);
+  const others = (c.offers || []).filter(x => x !== o).map(x => tripCosts(x).total).filter(v => v > 0);
+  const tab = ui.tripTab === 'check' ? 'kosten' : ui.tripTab;
+  const tripLink = c.chosen === o.id && c.chosenTrip && getTrip(c.chosenTrip);
+  return `
+  <section class="trip-hero" style="--grad:${ty.grad}">
+    <span class="bigemoji">${ty.emoji}</span>
+    <div class="hero-actions"><a class="iconbtn" href="#/vergleich/${c.id}" aria-label="Zurück zum Vergleich">${I.back}</a>
+      <div class="btn-row"><button class="iconbtn" data-action="dup-offer" data-oid="${o.id}" title="Variante anlegen" aria-label="Angebot duplizieren">⧉</button><button class="iconbtn" data-action="edit-offer" data-oid="${o.id}" aria-label="Angebot bearbeiten">${I.edit}</button></div></div>
+    <div style="position:relative;z-index:1">
+      <div style="margin-top:14px"><span class="stamp">${c.chosen === o.id ? '✅ Gewählt' : '⚖️ Angebot'} · ${esc(c.title)}</span></div>
+      <h1>${esc(o.title || 'Angebot')}</h1>
+      <div class="sub">${esc(o.destination || '')}${o.provider ? ' · ' + esc(o.provider) : ''}</div>
+      <div class="sub" style="margin-top:6px;font-weight:700">${fmtLong(o.start)} → ${fmtLong(o.end)} · ${s.n} Nächte</div>
+      <div class="chips">${ms.map(m => `<span class="chip">${m.emoji || '🙂'} ${esc(m.name)}${m.role === 'child' && ageAt(m.birth, o.start) != null ? ` · ${ageAt(m.birth, o.start)} J.` : ''}</span>`).join('')}</div>
+    </div>
+  </section>
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-head"><h2>Angebotspreis</h2><b class="mono" style="font-size:22px">${money(s.total)}</b></div>
+    <div class="offer-kpis"><span><b>${money(s.pp)}</b> pro Person</span>${s.n ? `<span><b>${money(s.pn)}</b> pro Nacht</span>` : ''}${others.length ? `<span>${s.total <= Math.min(...others) ? '<b style="color:var(--good)">günstigstes Angebot</b>' : `<b>+ ${money(s.total - Math.min(...others))}</b> zum günstigsten`}</span>` : ''}</div>
+    ${s.hasBudget ? `<p class="tiny" style="margin:10px 0 0;font-weight:700;color:${s.freeAfter >= 0 ? 'var(--good)' : 'var(--bad)'}">${s.freeAfter >= 0 ? `✓ Passt ins Budget ${c.year} – danach noch ${money(s.freeAfter)} frei` : `✗ Würde das Budget ${c.year} um ${money(-s.freeAfter)} überschreiten`}</p>` : ''}
+    <div style="margin-top:14px">${tripLink ? `<a class="btn dark block" href="#/reise/${tripLink.id}">✅ Übernommen – zur Reise →</a>` : `<button class="btn primary block" data-action="adopt-offer" data-oid="${o.id}">✈️ Zu Reisen hinzufügen</button>`}</div>
+  </div>
+  <div class="tabs">${[['kosten', '💶 Kalkulation'], ['infos', 'ℹ️ Details'], ['notizen', '📝 Notizen']].map(([k, l]) => `<button class="${tab === k ? 'active' : ''}" data-action="trip-tab" data-tab="${k}">${l}</button>`).join('')}</div>
+  ${tab === 'kosten' ? tripCostsView(o, s) : tab === 'infos' ? offerInfoView(o) : tripNotesView(o)}
+  ${tab === 'kosten' ? `<button class="fab" data-action="new-cost" data-id="${o.id}" aria-label="Kosten hinzufügen">+</button>` : ''}`;
+}
+function offerInfoView(o) {
+  const row = (k, v) => v ? `<dt>${k}</dt><dd>${v}</dd>` : '';
+  return `<div class="card">
+    <div class="card-head"><h2>Details</h2><button class="btn small" data-action="edit-offer" data-oid="${o.id}">Bearbeiten</button></div>
+    <dl class="kv">
+      ${row('Unterkunft', esc(o.accommodation?.name))}${row('Adresse', esc(o.accommodation?.address))}
+      ${row('Anbieter', esc(o.provider))}${row('Verpflegung', esc(o.board))}
+      ${row('Link', o.link ? `<a href="${esc(o.link)}" target="_blank" rel="noopener">${esc(o.link.replace(/^https?:\/\//, '').slice(0, 60))}</a>` : '')}
+      ${row('Bewertung', o.rating ? `<span class="stars">${stars(o.rating)}</span>` : '')}
+      ${row('👍 Pro', esc(o.pros))}${row('👎 Contra', esc(o.cons))}
+    </dl>
+    ${!o.provider && !o.link && !o.pros && !o.accommodation?.name ? '<p class="muted">Noch keine Details – tippe auf „Bearbeiten“.</p>' : ''}
+  </div>`;
+}
+
 /* ================= Sheets (Formulare) ================= */
 function openSheet(html, onSubmit, onMount) {
   const root = document.getElementById('sheet-root');
@@ -725,11 +913,101 @@ function memberForm(m) {
   });
 }
 
+function compForm(c) {
+  const isNew = !c;
+  c = c || { id: uid(), title: `Sommerurlaub ${ui.year}`, year: ui.year, start: `${ui.year}-07-10`, end: `${ui.year}-07-24`, notes: '', offers: [] };
+  openSheet(`<h2>${isNew ? 'Neuer Vergleich ⚖️' : 'Vergleich bearbeiten'}</h2>
+  <form>
+    <label class="field"><span>Name</span><input name="title" value="${esc(c.title)}" placeholder="z. B. Sommerurlaub ${ui.year}" required></label>
+    <p class="muted tiny" style="margin:-4px 2px 10px">Wunsch-Zeitraum: wird für neue Angebote vorgeschlagen, jedes Angebot kann eigene Daten haben.</p>
+    <div class="fields2"><label class="field"><span>Von</span><input type="date" name="start" value="${c.start || ''}"></label><label class="field"><span>Bis</span><input type="date" name="end" value="${c.end || ''}"></label></div>
+    <label class="field"><span>Jahr (fürs Budget)</span><input name="year" inputmode="numeric" value="${c.year}" required></label>
+    <label class="field"><span>Notizen / Kriterien</span><textarea name="notes" placeholder="z. B. Pool für die Kinder, max. 6 h Anreise, Strand flach …">${esc(c.notes || '')}</textarea></label>
+    <div class="actions">${isNew ? '<button type="button" class="btn" data-cancel>Abbrechen</button>' : '<button type="button" class="btn danger" data-del>Löschen</button>'}<button class="btn primary">${isNew ? 'Anlegen' : 'Speichern'}</button></div>
+  </form>`, fd => {
+    if (fd.get('start') && fd.get('end') && fd.get('end') < fd.get('start')) { toast('Das Ende liegt vor dem Beginn'); return false; }
+    Object.assign(c, { title: fd.get('title').trim(), start: fd.get('start'), end: fd.get('end'), year: parseInt(fd.get('year')) || ui.year, notes: fd.get('notes').trim(), deleted: false });
+    if (isNew) state.comparisons.push(c);
+    touch(c); ui.year = c.year; lsSet(LS_YEAR, ui.year);
+    if (isNew) location.hash = '#/vergleich/' + c.id; else render();
+    toast(isNew ? 'Vergleich angelegt' : 'Gespeichert');
+  }, (sheet, close) => {
+    sheet.querySelector('[data-del]')?.addEventListener('click', () => {
+      if (!confirm(`Vergleich „${c.title}“ mit allen Angeboten löschen? Bereits übernommene Reisen bleiben erhalten.`)) return;
+      c.deleted = true; touch(c); close(); location.hash = '#/angebote'; toast('Vergleich gelöscht');
+    });
+  });
+}
+
+function offerForm(c, o) {
+  const isNew = !o;
+  o = o || { id: uid(), title: '', destination: '', provider: '', type: 'strand', start: c.start || `${c.year}-07-10`, end: c.end || `${c.year}-07-17`, travelers: family().map(m => m.id), board: '', link: '', rating: 0, pros: '', cons: '', notes: '', accommodation: {}, costs: [] };
+  openSheet(`<h2>${isNew ? 'Neues Angebot 🏝️' : 'Angebot bearbeiten'}</h2>
+  <form>
+    <label class="field"><span>Name des Angebots</span><input name="title" value="${esc(o.title)}" placeholder="z. B. Hotel Lagune, Poreč" required></label>
+    <div class="fields2"><label class="field"><span>Reiseziel</span><input name="destination" value="${esc(o.destination)}" placeholder="Ort, Land"></label><label class="field"><span>Anbieter</span><input name="provider" value="${esc(o.provider || '')}" placeholder="TUI, direkt, Airbnb …"></label></div>
+    <fieldset><legend>Art</legend><div class="choice">${Object.entries(TYPES).map(([k, v]) => `<label><input type="radio" name="type" value="${k}" ${o.type === k ? 'checked' : ''}><span>${v.emoji} ${v.label}</span></label>`).join('')}</div></fieldset>
+    <div class="fields2"><label class="field"><span>Von</span><input type="date" name="start" value="${o.start || ''}" required></label><label class="field"><span>Bis</span><input type="date" name="end" value="${o.end || ''}" required></label></div>
+    <fieldset><legend>Wer fährt mit?</legend><div class="choice">${family().map(m => `<label><input type="checkbox" name="travelers" value="${m.id}" ${(o.travelers || []).includes(m.id) ? 'checked' : ''}><span>${m.emoji || '🙂'} ${esc(m.name)}</span></label>`).join('')}</div></fieldset>
+    ${isNew ? `<div class="fields2"><label class="field"><span>Angebotspreis gesamt (€)</span><input name="price" inputmode="decimal" placeholder="optional"></label><label class="field"><span>davon enthalten</span><select name="priceCat">${opt(CATS, 'unterkunft', v => v.icon + ' ' + v.label)}</select></label></div>
+    <p class="muted tiny" style="margin:-4px 2px 12px">Weitere Kosten (Flug, Mietauto, Ausflüge …) fügst du danach in der Kalkulation hinzu.</p>` : ''}
+    <div class="fields2"><label class="field"><span>Unterkunft</span><input name="a_name" value="${esc(o.accommodation?.name || '')}"></label><label class="field"><span>Verpflegung</span><input name="board" value="${esc(o.board || '')}" placeholder="HP, All inclusive …"></label></div>
+    <label class="field"><span>Link zum Angebot</span><input name="link" type="url" value="${esc(o.link || '')}" placeholder="https://"></label>
+    <fieldset><legend>Bauchgefühl</legend><div class="choice">${[1, 2, 3, 4, 5].map(r => `<label><input type="radio" name="rating" value="${r}" ${o.rating === r ? 'checked' : ''}><span>${'★'.repeat(r)}</span></label>`).join('')}</div></fieldset>
+    <div class="fields2"><label class="field"><span>👍 Pro</span><input name="pros" value="${esc(o.pros || '')}" placeholder="Pool, Strand direkt …"></label><label class="field"><span>👎 Contra</span><input name="cons" value="${esc(o.cons || '')}" placeholder="lange Anreise …"></label></div>
+    <div class="actions">${isNew ? '<button type="button" class="btn" data-cancel>Abbrechen</button>' : '<button type="button" class="btn danger" data-del>Löschen</button>'}<button class="btn primary">${isNew ? 'Angebot anlegen' : 'Speichern'}</button></div>
+  </form>`, fd => {
+    if (fd.get('end') < fd.get('start')) { toast('Das Ende liegt vor dem Beginn'); return false; }
+    Object.assign(o, {
+      title: fd.get('title').trim(), destination: fd.get('destination').trim(), provider: fd.get('provider').trim(), type: fd.get('type') || 'sonst',
+      start: fd.get('start'), end: fd.get('end'), travelers: fd.getAll('travelers'), board: fd.get('board').trim(), link: fd.get('link').trim(),
+      rating: parseInt(fd.get('rating')) || 0, pros: fd.get('pros').trim(), cons: fd.get('cons').trim(),
+      accommodation: { ...(o.accommodation || {}), name: fd.get('a_name').trim() },
+    });
+    if (isNew) {
+      const price = num(fd.get('price'));
+      if (price) o.costs.push({ id: uid(), cat: fd.get('priceCat'), label: 'Angebotspreis' + (o.provider ? ' ' + o.provider : ''), mode: 'fix', amount: price, adult: 0, child: 0, qtyMode: 'once', qty: 1, status: 'geschaetzt', note: '' });
+      (c.offers ||= []).push(o);
+    }
+    touch(o); render(); toast(isNew ? 'Angebot angelegt' : 'Gespeichert');
+  }, (sheet, close) => {
+    sheet.querySelector('[data-del]')?.addEventListener('click', () => {
+      if (!confirm(`Angebot „${o.title}“ löschen?`)) return;
+      c.offers = c.offers.filter(x => x.id !== o.id); if (c.chosen === o.id) { c.chosen = null; c.chosenTrip = null; }
+      touch(c); close(); location.hash = '#/vergleich/' + c.id; toast('Angebot gelöscht');
+    });
+  });
+}
+
+function adoptOffer(oid) {
+  const hit = findOffer(oid); if (!hit) return;
+  const { comp: c, offer: o } = hit;
+  const prev = c.chosen && c.chosen !== o.id && c.chosenTrip && getTrip(c.chosenTrip);
+  const msg = prev
+    ? `Aus diesem Vergleich wurde schon „${prev.title}“ übernommen.\n\n„${o.title}“ trotzdem zusätzlich als Reise anlegen?`
+    : `„${o.title}“ als gebuchte Reise ${tripYear(o)} übernehmen?\n\nDie Kalkulation wird mitkopiert und zählt dann zum Jahresbudget.`;
+  if (!confirm(msg)) return;
+  const trip = {
+    id: uid(), title: c.title.replace(/\s*\d{4}\s*$/, '') + (o.destination ? ' · ' + o.destination.split(',')[0] : ''),
+    destination: o.destination, code: '', type: o.type, start: o.start, end: o.end, status: 'gebucht', budget: 0,
+    travelers: [...(o.travelers || [])],
+    accommodation: { ...(o.accommodation || {}), name: o.accommodation?.name || o.title, board: o.board || o.accommodation?.board || '', web: o.link || o.accommodation?.web || '' },
+    costs: (o.costs || []).map(i => ({ ...i, id: uid(), status: i.status === 'geschaetzt' ? 'gebucht' : i.status })),
+    checklist: [{ id: uid(), text: 'Buchungsbestätigung ablegen & Preise kontrollieren', done: false }],
+    notes: [`Aus Vergleich „${c.title}“ übernommen (Angebot: ${o.title}${o.provider ? ', ' + o.provider : ''}).`, o.pros && '👍 ' + o.pros, o.cons && '👎 ' + o.cons, o.notes].filter(Boolean).join('\n'),
+  };
+  state.trips.push(trip); touch(trip);
+  c.chosen = o.id; c.chosenTrip = trip.id; touch(c);
+  ui.year = tripYear(trip); lsSet(LS_YEAR, ui.year); ui.tripTab = 'kosten';
+  location.hash = '#/reise/' + trip.id;
+  toast('Zu Reisen hinzugefügt ✈️');
+}
+
 /* ================= Events ================= */
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-action]');
   if (!el || el.tagName === 'INPUT') return;
-  const act = el.dataset.action, t = el.dataset.id && getTrip(el.dataset.id);
+  const act = el.dataset.action, t = el.dataset.id && getOwner(el.dataset.id);
   switch (act) {
     case 'year': ui.year += +el.dataset.d; lsSet(LS_YEAR, ui.year); render(); break;
     case 'goyear': ui.year = +el.dataset.y; lsSet(LS_YEAR, ui.year); location.hash = location.hash.startsWith('#/budget') ? '#/budget' : '#/reisen'; render(); break;
@@ -747,6 +1025,16 @@ document.addEventListener('click', async e => {
     case 'new-cost': costForm(t); break;
     case 'edit-cost': costForm(t, t.costs.find(c => c.id === el.dataset.cid)); break;
     case 'del-check': t.checklist = t.checklist.filter(i => i.id !== el.dataset.cid); touch(t); render(); break;
+    case 'new-comp': compForm(); break;
+    case 'edit-comp': compForm(getComp(el.dataset.cid)); break;
+    case 'new-offer': offerForm(getComp(el.dataset.cid)); break;
+    case 'edit-offer': { const h = findOffer(el.dataset.oid); offerForm(h.comp, h.offer); break; }
+    case 'dup-offer': {
+      const h = findOffer(el.dataset.oid), copy = JSON.parse(JSON.stringify(h.offer));
+      Object.assign(copy, { id: uid(), title: h.offer.title + ' (Variante)', costs: copy.costs.map(i => ({ ...i, id: uid() })) });
+      h.comp.offers.push(copy); touch(copy); location.hash = `#/vergleich/${h.comp.id}/${copy.id}`; toast('Variante angelegt – jetzt anpassen'); break;
+    }
+    case 'adopt-offer': adoptOffer(el.dataset.oid); break;
     case 'new-member': memberForm(); break;
     case 'edit-member': memberForm(state.family.find(m => m.id === el.dataset.mid)); break;
     case 'sync-now': Sync.sync(); break;
@@ -769,7 +1057,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('change', e => {
   const el = e.target;
   if (el.dataset.action === 'check') {
-    const t = getTrip(el.dataset.id), i = t.checklist.find(x => x.id === el.dataset.cid);
+    const t = getOwner(el.dataset.id), i = t.checklist.find(x => x.id === el.dataset.cid);
     i.done = el.checked; touch(t); render();
   }
   if (el.dataset.action === 'import' && el.files[0]) {
@@ -784,7 +1072,7 @@ let notesTimer;
 document.addEventListener('input', e => {
   const id = e.target.dataset.notes;
   if (!id) return;
-  const t = getTrip(id); t.notes = e.target.value;
+  const t = getOwner(id); t.notes = e.target.value;
   clearTimeout(notesTimer); notesTimer = setTimeout(() => touch(t), 600);
 });
 document.addEventListener('submit', async e => {
@@ -795,7 +1083,7 @@ document.addEventListener('submit', async e => {
   if (kind === 'budget') { setBudget(ui.year, num(fd.get('amount'))); render(); toast('Budget gespeichert'); }
   if (kind === 'add-check') {
     const text = fd.get('text').trim(); if (!text) return;
-    const t = getTrip(f.dataset.id); (t.checklist ||= []).push({ id: uid(), text, done: false }); touch(t); render();
+    const t = getOwner(f.dataset.id); (t.checklist ||= []).push({ id: uid(), text, done: false }); touch(t); render();
     document.querySelector('[data-form=add-check] input')?.focus();
   }
   if (kind === 'connect') {
@@ -826,7 +1114,7 @@ function toast(msg) {
     history.replaceState(null, '', location.pathname + location.search + '#/');
   }
   if (!lsGet(LS_DATA)) save({ sync: false });
-  window.addEventListener('hashchange', () => { document.getElementById('sheet-root').innerHTML = ''; if (route().name !== 'reise') ui.tripTab = 'kosten'; render(); window.scrollTo(0, 0); });
+  window.addEventListener('hashchange', () => { document.getElementById('sheet-root').innerHTML = ''; if (route().name !== 'reise' && !route().offer) ui.tripTab = 'kosten'; render(); window.scrollTo(0, 0); });
   render();
   Sync.sync();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') Sync.sync(); });

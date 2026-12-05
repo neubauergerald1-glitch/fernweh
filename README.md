@@ -1,6 +1,6 @@
 # ✈️ Fernweh – Familien-Reiseplaner
 
-Reisen pro Jahr planen, kalkulieren (Erwachsene/Kinder, pro Nacht/Tag) und dem Jahresbudget gegenüberstellen.
+Reisen pro Jahr planen, Angebote vergleichen, kalkulieren (Erwachsene/Kinder, pro Nacht/Tag) und dem Jahresbudget gegenüberstellen.
 Läuft als installierbare Web-App (PWA) auf iPhone, iPad und Computer – gehostet über **GitHub Pages**,
 synchronisiert über ein **privates GitHub-Gist**. Kein Netlify, Vercel oder anderer Dienst.
 
