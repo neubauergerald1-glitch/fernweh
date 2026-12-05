@@ -103,13 +103,15 @@ function seed() {
       { id: 'k7', text: 'Winterreifen / Schneeketten checken', done: false },
     ],
   };
-  return { v: 1, family, budgets, trips: [flachau], comparisons: [seedComparison()] };
+  return { v: 1, family, budgets, trips: [flachau], comparisons: [seedComparison()], flights: [], mbsettings: [] };
 }
 function seedComparison() {
   return { id: 'v-sommer-2027', updatedAt: 1, title: 'Sommerurlaub 2027', year: 2027, start: '2027-07-10', end: '2027-07-24', notes: '', offers: [] };
 }
 function migrate(d) {
   d.comparisons ||= [];
+  d.flights ||= [];
+  d.mbsettings ||= [];
   if (!d.comparisons.some(c => c.id === 'v-sommer-2027')) d.comparisons.push(seedComparison());
   return d;
 }
@@ -223,7 +225,7 @@ const Sync = {
   get token() { return lsGet(LS_TOKEN); },
   get gist() { return lsGet(LS_GIST); },
   get on() { return !!(this.token && this.gist); },
-  setStatus(s, msg = '') { this.status = s; this.msg = msg; document.querySelectorAll('.sync-dot').forEach(el => el.className = 'sync-dot ' + ({ ok: 'ok', busy: 'busy', err: 'err' }[s] || '')); const st = document.getElementById('sync-status'); if (st) st.textContent = this.label(); },
+  setStatus(s, msg = '') { this.status = s; this.msg = msg; document.querySelectorAll('.sync-dot').forEach(el => el.className = 'sync-dot ' + ({ ok: 'ok', busy: 'busy', err: 'err' }[s] || '')); const st = document.getElementById('sync-status'); if (st) st.textContent = this.label(); mbView?.syncChanged(); },
   label() {
     if (!this.on) return 'Nicht verbunden – Daten nur auf diesem Gerät';
     if (this.status === 'busy') return 'Synchronisiere …';
@@ -297,7 +299,7 @@ const Sync = {
 };
 function normalize(s) {
   const sort = a => [...(a || [])].sort((x, y) => String(x.id).localeCompare(String(y.id)));
-  return { v: 1, family: sort(s.family), budgets: sort(s.budgets), trips: sort(s.trips), comparisons: sort(s.comparisons) };
+  return { v: 1, family: sort(s.family), budgets: sort(s.budgets), trips: sort(s.trips), comparisons: sort(s.comparisons), flights: sort(s.flights), mbsettings: sort(s.mbsettings) };
 }
 function mergeList(a = [], b = []) {
   const m = new Map();
@@ -308,7 +310,7 @@ function mergeList(a = [], b = []) {
   return [...m.values()];
 }
 function mergeState(local, remote) {
-  return normalize({ family: mergeList(local.family, remote.family), budgets: mergeList(local.budgets, remote.budgets), trips: mergeList(local.trips, remote.trips), comparisons: mergeList(local.comparisons, remote.comparisons) });
+  return normalize({ family: mergeList(local.family, remote.family), budgets: mergeList(local.budgets, remote.budgets), trips: mergeList(local.trips, remote.trips), comparisons: mergeList(local.comparisons, remote.comparisons), flights: mergeList(local.flights, remote.flights), mbsettings: mergeList(local.mbsettings, remote.mbsettings) });
 }
 
 /* ================= Icons ================= */
@@ -316,6 +318,7 @@ const I = {
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>',
   trips: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 16.5l19-7.5-3-3-6 2.5-5-4-2 1 3 5-4 1.5-2-1.5-1.5.8z"/><path d="M3 21h18"/></svg>',
   budget: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18"/><circle cx="16.5" cy="14.5" r="1.5"/><path d="M7 6V4.5A1.5 1.5 0 0 1 8.5 3h7A1.5 1.5 0 0 1 17 4.5V6"/></svg>',
+  miles: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.8 2.6 4 5.6 4 9s-1.2 6.4-4 9c-2.8-2.6-4-5.6-4-9s1.2-6.4 4-9z"/></svg>',
   offers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M7 21h10"/><path d="M4 7h16"/><path d="M4 7l-3 7a3.5 3.5 0 0 0 6 0z"/><path d="M20 7l-3 7a3.5 3.5 0 0 0 6 0z"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5"/><circle cx="17.5" cy="9.5" r="2.4"/><path d="M16.5 14.6c2.4.2 4 1.9 4.5 4.4"/></svg>',
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
@@ -324,6 +327,7 @@ const I = {
 
 /* ================= Rendering ================= */
 const $view = () => document.getElementById('view');
+let mbView = null; // Meilenbuch-Instanz, solange die Seite offen ist
 function renderNav() {
   const r = route();
   const item = (href, icon, label, key) => `<a class="nav-item ${r.name === key ? 'active' : ''}" href="${href}">${I[icon]}<span>${label}</span></a>`;
@@ -333,6 +337,7 @@ function renderNav() {
     ${item('#/reisen', 'trips', 'Reisen', 'reisen')}
     ${item('#/angebote', 'offers', 'Angebote', 'angebote')}
     ${item('#/budget', 'budget', 'Budget', 'budget')}
+    ${item('#/meilen', 'miles', 'Meilen', 'meilen')}
     ${item('#/familie', 'settings', 'Familie & Sync', 'familie')}`;
 }
 function route() {
@@ -340,13 +345,23 @@ function route() {
   const [name, id] = h.split('/');
   if (name === 'reise' && id) return { name: 'reise', id };
   if (name === 'vergleich' && id) return { name: 'angebote', comp: id, offer: h.split('/')[2] };
-  if (['reisen', 'budget', 'familie', 'angebote'].includes(name)) return { name };
+  if (['reisen', 'budget', 'familie', 'angebote', 'meilen'].includes(name)) return { name };
   return { name: 'home' };
 }
 function render() {
   renderNav();
   const r = route();
   const v = $view();
+  v.classList.toggle('mb-mode', r.name === 'meilen');
+  if (r.name === 'meilen') {
+    // Meilenbuch nur einmal aufbauen, danach nur aktualisieren (Formulare/Filter bleiben erhalten)
+    const host = v.querySelector('#mb-host');
+    if (host && mbView) mbView.refresh();
+    else { v.innerHTML = '<div id="mb-host"></div>'; mbView = window.Meilen ? window.Meilen.mount(v.querySelector('#mb-host')) : null; }
+    Sync.setStatus(Sync.on ? Sync.status : 'off', Sync.msg);
+    return;
+  }
+  mbView = null;
   v.innerHTML = r.offer ? viewOffer(r.comp, r.offer) : r.comp ? viewComparison(r.comp) : r.name === 'angebote' ? viewOffers() : r.name === 'reise' ? viewTrip(r.id) : r.name === 'reisen' ? viewTrips() : r.name === 'budget' ? viewBudget() : r.name === 'familie' ? viewFamily() : viewHome();
   Sync.setStatus(Sync.on ? Sync.status : 'off', Sync.msg);
   if (r.name === 'familie') drawQR();
