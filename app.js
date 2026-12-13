@@ -50,6 +50,12 @@ const todayISO = () => new Date().toISOString().slice(0, 10);
 const DAY = 86400000;
 const dayDiff = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / DAY);
 
+/** Kartenbibliotheken (d3 + topojson, lokal im Repo) einmalig nachladen – für Meilenbuch und Länderkarte */
+window.loadGeoLibs = () => window.__fwGeoLibs || (window.__fwGeoLibs = (async () => {
+  for (const src of ['vendor/d3.min.js', 'vendor/topojson-client.min.js'])
+    await new Promise((res, rej) => { const e = document.createElement('script'); e.src = src; e.onload = res; e.onerror = () => { window.__fwGeoLibs = null; rej(); }; document.head.appendChild(e); });
+})());
+
 /* ================= Startdaten ================= */
 function seed() {
   // Feste IDs + updatedAt = 1 → jede echte Änderung (auch vom anderen Gerät) gewinnt beim Sync.
@@ -103,7 +109,7 @@ function seed() {
       { id: 'k7', text: 'Winterreifen / Schneeketten checken', done: false },
     ],
   };
-  return { v: 1, family, budgets, trips: [flachau], comparisons: [seedComparison()], flights: [], mbsettings: [] };
+  return { v: 1, family, budgets, trips: [flachau], comparisons: [seedComparison()], flights: [], mbsettings: [], countries: [] };
 }
 function seedComparison() {
   return { id: 'v-sommer-2027', updatedAt: 1, title: 'Sommerurlaub 2027', year: 2027, start: '2027-07-10', end: '2027-07-24', notes: '', offers: [] };
@@ -112,6 +118,7 @@ function migrate(d) {
   d.comparisons ||= [];
   d.flights ||= [];
   d.mbsettings ||= [];
+  d.countries ||= [];
   if (!d.comparisons.some(c => c.id === 'v-sommer-2027')) d.comparisons.push(seedComparison());
   return d;
 }
@@ -299,7 +306,7 @@ const Sync = {
 };
 function normalize(s) {
   const sort = a => [...(a || [])].sort((x, y) => String(x.id).localeCompare(String(y.id)));
-  return { v: 1, family: sort(s.family), budgets: sort(s.budgets), trips: sort(s.trips), comparisons: sort(s.comparisons), flights: sort(s.flights), mbsettings: sort(s.mbsettings) };
+  return { v: 1, family: sort(s.family), budgets: sort(s.budgets), trips: sort(s.trips), comparisons: sort(s.comparisons), flights: sort(s.flights), mbsettings: sort(s.mbsettings), countries: sort(s.countries) };
 }
 function mergeList(a = [], b = []) {
   const m = new Map();
@@ -310,7 +317,7 @@ function mergeList(a = [], b = []) {
   return [...m.values()];
 }
 function mergeState(local, remote) {
-  return normalize({ family: mergeList(local.family, remote.family), budgets: mergeList(local.budgets, remote.budgets), trips: mergeList(local.trips, remote.trips), comparisons: mergeList(local.comparisons, remote.comparisons), flights: mergeList(local.flights, remote.flights), mbsettings: mergeList(local.mbsettings, remote.mbsettings) });
+  return normalize({ family: mergeList(local.family, remote.family), budgets: mergeList(local.budgets, remote.budgets), trips: mergeList(local.trips, remote.trips), comparisons: mergeList(local.comparisons, remote.comparisons), flights: mergeList(local.flights, remote.flights), mbsettings: mergeList(local.mbsettings, remote.mbsettings), countries: mergeList(local.countries, remote.countries) });
 }
 
 /* ================= Icons ================= */
@@ -320,6 +327,7 @@ const I = {
   budget: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="3"/><path d="M3 10h18"/><circle cx="16.5" cy="14.5" r="1.5"/><path d="M7 6V4.5A1.5 1.5 0 0 1 8.5 3h7A1.5 1.5 0 0 1 17 4.5V6"/></svg>',
   miles: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.8 2.6 4 5.6 4 9s-1.2 6.4-4 9c-2.8-2.6-4-5.6-4-9s1.2-6.4 4-9z"/></svg>',
   offers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M7 21h10"/><path d="M4 7h16"/><path d="M4 7l-3 7a3.5 3.5 0 0 0 6 0z"/><path d="M20 7l-3 7a3.5 3.5 0 0 0 6 0z"/></svg>',
+  flag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4c3-1.6 5.5 1.6 8.5 0S18 3 19 4v9c-1 1-3 1.6-5.5 0S8 11.4 5 13"/></svg>',
   settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5"/><circle cx="17.5" cy="9.5" r="2.4"/><path d="M16.5 14.6c2.4.2 4 1.9 4.5 4.4"/></svg>',
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
   edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
@@ -335,17 +343,18 @@ function renderNav() {
     <div class="brand"><img src="icons/icon-192.png" alt=""><b>Fernweh</b></div>
     ${item('#/', 'home', 'Übersicht', 'home')}
     ${item('#/reisen', 'trips', 'Reisen', 'reisen')}
-    ${item('#/angebote', 'offers', 'Angebote', 'angebote')}
+    ${item('#/angebote', 'offers', 'Planung', 'angebote')}
     ${item('#/budget', 'budget', 'Budget', 'budget')}
     ${item('#/meilen', 'miles', 'Meilen', 'meilen')}
-    ${item('#/familie', 'settings', 'Familie & Sync', 'familie')}`;
+    ${item('#/laender', 'flag', 'Länder', 'laender')}
+    ${item('#/familie', 'settings', 'Familie<span class="lg"> & Sync</span>', 'familie')}`;
 }
 function route() {
   const h = location.hash.replace(/^#\/?/, '');
   const [name, id] = h.split('/');
   if (name === 'reise' && id) return { name: 'reise', id };
   if (name === 'vergleich' && id) return { name: 'angebote', comp: id, offer: h.split('/')[2] };
-  if (['reisen', 'budget', 'familie', 'angebote', 'meilen'].includes(name)) return { name };
+  if (['reisen', 'budget', 'familie', 'angebote', 'meilen', 'laender'].includes(name)) return { name };
   return { name: 'home' };
 }
 function render() {
@@ -362,6 +371,7 @@ function render() {
     return;
   }
   mbView = null;
+  if (r.name === 'laender') { v.innerHTML = window.Laender.view(); window.Laender.after(); Sync.setStatus(Sync.on ? Sync.status : 'off', Sync.msg); return; }
   v.innerHTML = r.offer ? viewOffer(r.comp, r.offer) : r.comp ? viewComparison(r.comp) : r.name === 'angebote' ? viewOffers() : r.name === 'reise' ? viewTrip(r.id) : r.name === 'reisen' ? viewTrips() : r.name === 'budget' ? viewBudget() : r.name === 'familie' ? viewFamily() : viewHome();
   Sync.setStatus(Sync.on ? Sync.status : 'off', Sync.msg);
   if (r.name === 'familie') drawQR();
@@ -674,7 +684,7 @@ function viewOffers() {
   const list = compsOfYear(ui.year);
   const years = [...new Set(comps().map(c => c.year))].filter(y => y !== ui.year).sort();
   return `
-  <div class="topbar"><div><div class="eyebrow">Vergleichen & entscheiden</div><h1>Angebote</h1></div>${yearPicker()}</div>
+  <div class="topbar"><div><div class="eyebrow">Angebote vergleichen & entscheiden</div><h1>Planung</h1></div>${yearPicker()}</div>
   <p class="muted" style="margin:-6px 2px 16px">Lege einen Vergleich an (z. B. „Sommerurlaub ${ui.year}“), kalkuliere darin mehrere Angebote und übernimm das beste per Klick in deine Reisen.</p>
   ${list.length ? `<div class="trips">${list.map(compCard).join('')}</div>` : `<div class="card empty"><div class="e">⚖️</div><p>Noch kein Vergleich für ${ui.year}.</p><button class="btn primary" data-action="new-comp">Vergleich anlegen</button></div>`}
   ${years.length ? `<div class="section-title"><h2>Andere Jahre</h2></div><div class="btn-row">${years.map(y => `<button class="btn small" data-action="goyear" data-y="${y}">${y} · ${compsOfYear(y).length} Vergleich(e)</button>`).join('')}</div>` : ''}
@@ -697,7 +707,7 @@ function compCard(c) {
 }
 function viewComparison(id) {
   const c = getComp(id);
-  if (!c) return `<div class="card empty"><div class="e">⚖️</div><p>Vergleich nicht gefunden.</p><a class="btn" href="#/angebote">Zu den Angeboten</a></div>`;
+  if (!c) return `<div class="card empty"><div class="e">⚖️</div><p>Vergleich nicht gefunden.</p><a class="btn" href="#/angebote">Zur Planung</a></div>`;
   const offers = c.offers || [];
   const stats = offers.map(o => offerStats(o, c));
   const priced = stats.filter(s => s.total > 0).map(s => s.total);
@@ -767,7 +777,7 @@ function compareTable(c, offers, stats, min) {
 }
 function viewOffer(cid, oid) {
   const c = getComp(cid), o = c && (c.offers || []).find(x => x.id === oid);
-  if (!o) return `<div class="card empty"><div class="e">🏝️</div><p>Angebot nicht gefunden.</p><a class="btn" href="#/angebote">Zu den Angeboten</a></div>`;
+  if (!o) return `<div class="card empty"><div class="e">🏝️</div><p>Angebot nicht gefunden.</p><a class="btn" href="#/angebote">Zur Planung</a></div>`;
   const ty = TYPES[o.type] || TYPES.sonst, s = offerStats(o, c), ms = travelers(o);
   const others = (c.offers || []).filter(x => x !== o).map(x => tripCosts(x).total).filter(v => v > 0);
   const tab = ui.tripTab === 'check' ? 'kosten' : ui.tripTab;
@@ -1078,9 +1088,9 @@ document.addEventListener('change', e => {
   if (el.dataset.action === 'import' && el.files[0]) {
     el.files[0].text().then(txt => {
       const d = JSON.parse(txt);
-      if (!d.trips) throw new Error();
+      if (!d.trips && !d.countries && !d.flights) throw new Error();
       if (d.kind === 'trip-update') { const t = applyTripUpdate(d); location.hash = '#/reise/' + t.id; render(); toast(`„${t.title}" aktualisiert`); return; }
-      state = mergeState(state, d); save(); render(); toast('Backup importiert');
+      state = mergeState(state, d); save(); render(); toast(d.countries && !d.trips ? `${(d.countries.find(x => x.id === 'visited')?.codes || []).length} Länder importiert` : 'Backup importiert');
     }).catch(() => toast('Datei konnte nicht gelesen werden'));
   }
 });

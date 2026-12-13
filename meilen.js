@@ -318,35 +318,6 @@ const MB_HTML=`<div class="head wrap">
 <datalist id="apList"></datalist><datalist id="alList"></datalist><datalist id="progList"></datalist>
 <div id="tip" hidden></div>`;
 
-function mount(host){
-const R=host.shadowRoot||host.attachShadow({mode:"open"});
-R.innerHTML="<style>"+MB_CSS+"</style><div class=\"mb-root\">"+MB_HTML+"</div>";
-const th=document.documentElement.dataset.theme;if(th)host.dataset.theme=th;else delete host.dataset.theme;
-
-// ---------- Speicher: Fernweh-Zustand statt claude.ai-Datenbank ----------
-const DB={
-  set(id,obj,quiet){
-    state.flights||(state.flights=[]);
-    const rec={...obj,kind:"flight",id,updatedAt:Date.now(),deleted:false};
-    const i=state.flights.findIndex(f=>f.id===id);
-    if(i>=0)state.flights[i]=rec;else state.flights.push(rec);
-    save();if(!quiet){loadFromState();render();}else{clearTimeout(DB.t);DB.t=setTimeout(()=>{loadFromState();render();},50);}
-  },
-  del(id){const f=(state.flights||[]).find(f=>f.id===id);if(f){f.deleted=true;f.updatedAt=Date.now();save();loadFromState();render();}},
-  settings(next){state.mbsettings=[{...next,kind:"settings",id:"mb-settings",updatedAt:Date.now()}];save();loadFromState();render();}
-};
-function loadFromState(){
-  S.flights=(state.flights||[]).filter(f=>f&&!f.deleted);
-  const st=(state.mbsettings||[]).find(x=>x.id==="mb-settings"&&!x.deleted);
-  if(st){const {id,kind,updatedAt,...rest}=st;S.settings={unit:"km",goalMiles:0,goalPoints:0,customAirports:{},...rest};}
-  S.loaded=true;S.canWrite=true;S.demo=S.flights.length===0;
-  syncLabel();fillDatalists();
-}
-function syncLabel(){
-  if(!R.getElementById("sync"))return;
-  const s=!Sync.on?"wait":Sync.status==="ok"?"ok":Sync.status==="busy"?"saving":Sync.status==="err"?"off":"wait";
-  setSync(s,!Sync.on?"Nur auf diesem Gerät":Sync.status==="ok"?"Synchronisiert":Sync.status==="busy"?"Speichere…":Sync.status==="err"?"Sync-Fehler":"Verbunden");
-}
 // ---------- Flughafendaten: IATA|Stadt|Land|Breite|Länge ----------
 const AP_RAW=`FRA|Frankfurt|DE|50.0333|8.5706
 MUC|München|DE|48.3538|11.7861
@@ -689,6 +660,35 @@ SCL|Santiago de Chile|CL|-33.3930|-70.7858`;
 const BASE_AP={};
 AP_RAW.split("\n").forEach(l=>{const p=l.split("|");BASE_AP[p[0]]={code:p[0],city:p[1],cc:p[2],lat:+p[3],lon:+p[4]};});
 
+function mount(host){
+const R=host.shadowRoot||host.attachShadow({mode:"open"});
+R.innerHTML="<style>"+MB_CSS+"</style><div class=\"mb-root\">"+MB_HTML+"</div>";
+const th=document.documentElement.dataset.theme;if(th)host.dataset.theme=th;else delete host.dataset.theme;
+
+// ---------- Speicher: Fernweh-Zustand statt claude.ai-Datenbank ----------
+const DB={
+  set(id,obj,quiet){
+    state.flights||(state.flights=[]);
+    const rec={...obj,kind:"flight",id,updatedAt:Date.now(),deleted:false};
+    const i=state.flights.findIndex(f=>f.id===id);
+    if(i>=0)state.flights[i]=rec;else state.flights.push(rec);
+    save();if(!quiet){loadFromState();render();}else{clearTimeout(DB.t);DB.t=setTimeout(()=>{loadFromState();render();},50);}
+  },
+  del(id){const f=(state.flights||[]).find(f=>f.id===id);if(f){f.deleted=true;f.updatedAt=Date.now();save();loadFromState();render();}},
+  settings(next){state.mbsettings=[{...next,kind:"settings",id:"mb-settings",updatedAt:Date.now()}];save();loadFromState();render();}
+};
+function loadFromState(){
+  S.flights=(state.flights||[]).filter(f=>f&&!f.deleted);
+  const st=(state.mbsettings||[]).find(x=>x.id==="mb-settings"&&!x.deleted);
+  if(st){const {id,kind,updatedAt,...rest}=st;S.settings={unit:"km",goalMiles:0,goalPoints:0,customAirports:{},...rest};}
+  S.loaded=true;S.canWrite=true;S.demo=S.flights.length===0;
+  syncLabel();fillDatalists();
+}
+function syncLabel(){
+  if(!R.getElementById("sync"))return;
+  const s=!Sync.on?"wait":Sync.status==="ok"?"ok":Sync.status==="busy"?"saving":Sync.status==="err"?"off":"wait";
+  setSync(s,!Sync.on?"Nur auf diesem Gerät":Sync.status==="ok"?"Synchronisiert":Sync.status==="busy"?"Speichere…":Sync.status==="err"?"Sync-Fehler":"Verbunden");
+}
 let regionNames=null;try{regionNames=new Intl.DisplayNames(["de"],{type:"region"});}catch(e){}
 const countryName=cc=>{try{return (regionNames&&regionNames.of(cc))||cc;}catch(e){return cc;}};
 
@@ -802,12 +802,7 @@ function renderGoal(){
 
 // ---------- Weltkarte (d3-geo + Natural-Earth-Länder, lokal im Repo, bei Bedarf geladen) ----------
 const GEO=window.__mbGeo||(window.__mbGeo={libs:null,data:{},feat:{},failed:false});
-function loadLibs(){
-  return GEO.libs||(GEO.libs=(async()=>{
-    for(const s of ["vendor/d3-array.min.js","vendor/d3-geo.min.js","vendor/topojson-client.min.js"])
-      await new Promise((res,rej)=>{const e=document.createElement("script");e.src=s;e.onload=res;e.onerror=rej;document.head.appendChild(e);});
-  })());
-}
+function loadLibs(){return window.loadGeoLibs();}
 function loadWorld(res){
   return GEO.data[res]||(GEO.data[res]=loadLibs().then(()=>fetch("geo/countries-"+res+".json")).then(r=>{if(!r.ok)throw new Error();return r.json();})
     .then(t=>{GEO.feat[res]=topojson.feature(t,t.objects.countries);render();})
@@ -1255,5 +1250,12 @@ let ro;try{let lw=0;ro=new ResizeObserver(()=>{const w=$("mapBox").clientWidth;i
 loadFromState();render();
 return {refresh(){loadFromState();render();},syncChanged:syncLabel};
 }
-window.Meilen={mount};
+/** Länder aller Flughäfen im Flugbuch (für die Länderkarte) */
+function flightCountries(){
+  const st=(state.mbsettings||[]).find(x=>x.id==="mb-settings"&&!x.deleted)||{};const cus=st.customAirports||{};
+  const out={};
+  (state.flights||[]).filter(f=>f&&!f.deleted).forEach(f=>[f.from,f.to].forEach(c=>{const a=BASE_AP[c]||cus[c];if(a&&a.cc){(out[a.cc]||(out[a.cc]=new Set())).add(c);}}));
+  return out;
+}
+window.Meilen={mount,flightCountries};
 })();
