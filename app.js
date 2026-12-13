@@ -341,7 +341,7 @@ function renderNav() {
   const item = (href, icon, label, key) => `<a class="nav-item ${r.name === key ? 'active' : ''}" href="${href}">${I[icon]}<span>${label}</span></a>`;
   document.getElementById('nav').innerHTML = `
     <div class="brand"><img src="icons/icon-192.png" alt=""><b>Fernweh</b></div>
-    ${item('#/', 'home', 'Übersicht', 'home')}
+    ${item('#/', 'home', '<span class="sm">Start</span><span class="lg">Übersicht</span>', 'home')}
     ${item('#/reisen', 'trips', 'Reisen', 'reisen')}
     ${item('#/angebote', 'offers', 'Planung', 'angebote')}
     ${item('#/budget', 'budget', 'Budget', 'budget')}
